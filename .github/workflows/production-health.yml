@@ -1,0 +1,40 @@
+name: Production health checks
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '4,14,24,34,44,54 * * * *'
+    - cron: '7 1,9,17 * * *'
+
+permissions: {}
+
+concurrency:
+  group: production-health-checks
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      API_URL: https://deployment-personalized-learning.onrender.com
+    steps:
+      - name: Check FastAPI health
+        shell: bash
+        run: |
+          for attempt in {1..8}; do
+            if curl -fsS --max-time 10 "$API_URL/health" | jq -e '.status == "healthy"' >/dev/null; then
+              echo 'FastAPI is healthy.'
+              exit 0
+            fi
+            if (( attempt < 8 )); then sleep 8; fi
+          done
+          echo 'FastAPI health check failed.' >&2
+          exit 1
+
+      - name: Check Supabase readiness
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '7 1,9,17 * * *'
+        shell: bash
+        run: |
+          curl -fsS --max-time 15 "$API_URL/ready" | jq -e '.status == "ready"' >/dev/null
+          echo 'Supabase is ready.'
